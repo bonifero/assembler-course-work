@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Numerics;
 using System.Text.RegularExpressions;
 using SystemSoftware.Common;
 
@@ -19,7 +20,6 @@ namespace SystemSoftware.MacroProcessor
         private static readonly Regex Condition = new Regex(
             "^" + Operand + @"\s*(==|!=|<=|>=|<|>)\s*" + Operand + "$");
         private static readonly Regex StringLiteral = new Regex("^" + Literal + "$");
-        private static readonly Regex DecimalInteger = new Regex(@"^[+-]?[0-9]+$");
         private static readonly Regex Target = new Regex(@"^%[A-Z][A-Z0-9_]*$");
         private readonly Dictionary<int, Match> conditions = new Dictionary<int, Match>();
         private readonly Dictionary<string, int> labels = new Dictionary<string, int>();
@@ -58,8 +58,8 @@ namespace SystemSoftware.MacroProcessor
                 int length = op == "IF" ? count : count - 1;
                 var match = Condition.Match(string.Join(" ", line.Operands.Take(length)));
                 if (!match.Success) throw Processor.Error(line, "Неверное условие " + op);
-                CheckOperand(line, match.Groups[1].Value);
-                CheckOperand(line, match.Groups[3].Value);
+                Processor.CheckReference(line, match.Groups[1].Value);
+                Processor.CheckReference(line, match.Groups[3].Value);
                 conditions.Add(index, match);
                 if (op == "IF") scope = index;
             }
@@ -90,23 +90,6 @@ namespace SystemSoftware.MacroProcessor
             }
         }
 
-        private static void CheckOperand(CodeEntity line, string token)
-        {
-            if (token.StartsWith("$"))
-                Processor.CheckReference(line, token);
-            else if (!StringLiteral.IsMatch(token))
-                ReadInteger(line, token);
-        }
-
-        private static int ReadInteger(CodeEntity line, string value)
-        {
-            if (int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int number))
-                return number;
-            if (DecimalInteger.IsMatch(value))
-                throw Processor.Error(line, "Число вне диапазона Int32: " + value);
-            throw Processor.Error(line, "Недопустимый операнд " + line.Operation + ": " + value);
-        }
-
         // Только для сравнения. В выходном коде сохраняется исходная запись константы.
         private static string CharacterValue(string literal)
         {
@@ -122,20 +105,28 @@ namespace SystemSoftware.MacroProcessor
             string left = Processor.Resolve(Body[index], parts[1].Value, values);
             string right = Processor.Resolve(Body[index], parts[3].Value, values);
             string op = parts[2].Value;
-            // Сравнивать как текст можно только две явные строковые константы.
-            if (StringLiteral.IsMatch(left) && StringLiteral.IsMatch(right))
+            bool leftQuoted = StringLiteral.IsMatch(left);
+            bool rightQuoted = StringLiteral.IsMatch(right);
+            if (leftQuoted != rightQuoted)
+                throw Processor.Error(Body[index], "Недопустимый операнд " + Body[index].Operation + ": " +
+                    (leftQuoted ? left : right));
+
+            // Два целых сравниваем численно, иначе для == и != сравниваем текст.
+            if (!BigInteger.TryParse(left, NumberStyles.Integer, CultureInfo.InvariantCulture, out BigInteger a) ||
+                !BigInteger.TryParse(right, NumberStyles.Integer, CultureInfo.InvariantCulture, out BigInteger b))
             {
                 if (op != "==" && op != "!=")
                     throw Processor.Error(Body[index], "Для сравнения " + op + " нужны целые числа");
 
-                // Для шестнадцатеричных констант сохраняем сравнение полной записи.
-                bool equal = left[0] == 'X' || right[0] == 'X'
-                    ? left == right
-                    : CharacterValue(left) == CharacterValue(right);
+                // Только у символьных констант снимаем кавычки и префикс C.
+                if (leftQuoted && left[0] != 'X' && right[0] != 'X')
+                {
+                    left = CharacterValue(left);
+                    right = CharacterValue(right);
+                }
+                bool equal = left == right;
                 return op == "==" ? equal : !equal;
             }
-            int a = ReadInteger(Body[index], left);
-            int b = ReadInteger(Body[index], right);
             switch (op)
             {
                 case "==": return a == b;

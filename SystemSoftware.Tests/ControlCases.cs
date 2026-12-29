@@ -43,8 +43,8 @@ namespace SystemSoftware.Tests
 
             yield return Case("C008_AifBareEqualNames",
                 new[] { "P START 100", "M MACRO", "AIF BANANA==BANANA %YES", "ADD 1 1", "%YES ADD 2 2", "MEND", "M", "END" },
-                new[] { "P START 100" },
-                error: "Строка 3. Недопустимый операнд AIF: BANANA", steps: 3, macros: "M=0", issue: 1);
+                new[] { "P START 100", "ADD 2 2", "END" },
+                macros: "M=3", issue: 1);
 
             yield return Case("C009_IfEqualNumbers",
                 new[] { "P START 100", "M MACRO", "IF 1==1", "ADD 1 1", "ENDIF", "MEND", "M", "END" },
@@ -68,8 +68,8 @@ namespace SystemSoftware.Tests
 
             yield return Case("C013_IfBareNamesCase",
                 new[] { "P START 100", "M MACRO", "IF x==X", "ADD 1 2", "ENDIF", "MEND", "M", "END" },
-                new[] { "P START 100" },
-                error: "Строка 3. Недопустимый операнд IF: X", steps: 3, macros: "M=0", issue: 1);
+                new[] { "P START 100", "ADD 1 2", "END" },
+                macros: "M=3", issue: 1);
 
             yield return Case("C014_SetShadowsGlobal",
                 new[] { "P START 100", "VAR X 1", "M MACRO X=5", "SET X 8", "ADD $X 0", "MEND", "M", "ADD $X 0", "END" },
@@ -118,13 +118,13 @@ namespace SystemSoftware.Tests
 
             yield return Case("C023_IfOverflowLeadingZero",
                 new[] { "P START 100", "M MACRO", "IF 2147483648==02147483648", "ADD 1 1", "ELSE", "ADD 2 2", "ENDIF", "MEND", "M", "END" },
-                new[] { "P START 100" },
-                error: "Строка 3. Число вне диапазона Int32: 2147483648", steps: 3, macros: "M=0", issue: 6);
+                new[] { "P START 100", "ADD 1 1", "END" },
+                macros: "M=5", issue: 6);
 
             yield return Case("C024_IfOverflowGreater",
                 new[] { "P START 100", "M MACRO", "IF 2147483648>0", "ADD 1 1", "ENDIF", "MEND", "M", "END" },
-                new[] { "P START 100" },
-                error: "Строка 3. Число вне диапазона Int32: 2147483648", steps: 3, macros: "M=0", issue: 6);
+                new[] { "P START 100", "ADD 1 1", "END" },
+                macros: "M=3", issue: 6);
 
             yield return Case("C025_InfiniteAifLimit",
                 new[] { "P START 100", "M MACRO", "%X ADD 1 2", "AIF 1==1 %X", "MEND", "M", "END" },
@@ -218,8 +218,8 @@ namespace SystemSoftware.Tests
 
             yield return Case("C043_AifNameWithoutDollar",
                 new[] { "P START 100", "VAR X 5", "M MACRO", "AIF X==5 %T", "ADD 1 1", "%T ADD 2 2", "MEND", "M", "END" },
-                new[] { "P START 100" },
-                error: "Строка 4. Недопустимый операнд AIF: X", steps: 4, variables: "X=5", macros: "M=0", issue: 1);
+                new[] { "P START 100", "ADD 1 1", "ADD 2 2", "END" },
+                variables: "X=5", macros: "M=3", issue: 1);
 
             yield return Case("C044_AifGlobalReference",
                 new[] { "P START 100", "VAR X 5", "M MACRO", "AIF $X==5 %T", "ADD 1 1", "%T ADD 2 2", "MEND", "M", "END" },
@@ -269,12 +269,12 @@ namespace SystemSoftware.Tests
             yield return Case("C053_AifBareGreater",
                 new[] { "P START 100", "M MACRO", "AIF ABC>ABC %T", "%T ADD 2 2", "MEND", "M", "END" },
                 new[] { "P START 100" },
-                error: "Строка 3. Недопустимый операнд AIF: ABC", steps: 3, macros: "M=0", issue: 1);
+                error: "Строка 3. Для сравнения > нужны целые числа", steps: 6, macros: "M=2", issue: 1);
 
             yield return Case("C054_AifBareNamesEqual",
                 new[] { "P START 100", "M MACRO", "AIF ABC==ABC %T", "ADD 1 1", "%T ADD 2 2", "MEND", "M", "END" },
-                new[] { "P START 100" },
-                error: "Строка 3. Недопустимый операнд AIF: ABC", steps: 3, macros: "M=0", issue: 1);
+                new[] { "P START 100", "ADD 2 2", "END" },
+                macros: "M=3", issue: 1);
 
             yield return Case("C055_AifSingleEquals",
                 new[] { "P START 100", "M MACRO", "AIF 1=1 %T", "%T ADD 2 2", "MEND", "M", "END" },
@@ -376,13 +376,13 @@ namespace SystemSoftware.Tests
 
             yield return Case("C075_IfTrailingCommaEquality",
                 new[] { "P START 100", "M MACRO X=1", "IF $X==1", "ADD 1 1", "ELSE", "ADD 2 2", "ENDIF", "MEND", "M X=1,", "END" },
-                new[] { "P START 100" },
-                error: "Строка 3. Недопустимый операнд IF: 1,", steps: 9, macros: "M=5", issue: 1);
+                new[] { "P START 100", "ADD 2 2", "END" },
+                macros: "M=5", issue: 1);
 
             yield return Case("C076_IfTrailingCommaGreater",
                 new[] { "P START 100", "M MACRO X=1", "IF $X>0", "ADD 1 1", "ELSE", "ADD 2 2", "ENDIF", "MEND", "M X=1,", "END" },
                 new[] { "P START 100" },
-                error: "Строка 3. Недопустимый операнд IF: 1,", steps: 9, macros: "M=5", issue: 1);
+                error: "Строка 3. Для сравнения > нужны целые числа", steps: 9, macros: "M=5", issue: 1);
 
             yield return Case("C077_IfGlobalVariable",
                 new[] { "P START 100", "VAR X 1", "M MACRO", "IF $X==1", "ADD 1 1", "ENDIF", "MEND", "M", "END" },
@@ -406,8 +406,8 @@ namespace SystemSoftware.Tests
 
             yield return Case("C081_AifOverflowLeadingZero",
                 new[] { "P START 100", "M MACRO", "AIF 2147483648==02147483648 %T", "ADD 1 1", "%T ADD 2 2", "MEND", "M", "END" },
-                new[] { "P START 100" },
-                error: "Строка 3. Число вне диапазона Int32: 2147483648", steps: 3, macros: "M=0", issue: 6);
+                new[] { "P START 100", "ADD 2 2", "END" },
+                macros: "M=3", issue: 6);
 
             yield return Case("C082_RegisterArguments",
                 new[] { "P START 100", "M MACRO A=1", "ADD $A 1", "MEND", "M A=R1", "M A=R2", "END" },
@@ -501,8 +501,8 @@ namespace SystemSoftware.Tests
 
             yield return Case("C100_IfNameWithoutDollar",
                 new[] { "P START 100", "VAR X 1", "M MACRO", "IF X==1", "ADD 1 1", "ELSE", "ADD 2 2", "ENDIF", "MEND", "M", "END" },
-                new[] { "P START 100" },
-                error: "Строка 4. Недопустимый операнд IF: X", steps: 4, variables: "X=1", macros: "M=0", issue: 1);
+                new[] { "P START 100", "ADD 2 2", "END" },
+                variables: "X=1", macros: "M=5", issue: 1);
 
             yield return Case("C101_RepeatIfElse",
                 new[] { "P START 100", "M MACRO", "IF 1==1", "ADD 1 1", "ELSE", "ADD 2 2", "ENDIF", "MEND", "M", "M", "END" },
@@ -511,13 +511,13 @@ namespace SystemSoftware.Tests
 
             yield return Case("C102_AifUnevaluatedSum",
                 new[] { "P START 100", "M MACRO", "AIF 1+1==2 %T", "ADD 1 1", "%T ADD 2 2", "MEND", "M", "END" },
-                new[] { "P START 100" },
-                error: "Строка 3. Недопустимый операнд AIF: 1+1", steps: 3, macros: "M=0", issue: 1);
+                new[] { "P START 100", "ADD 1 1", "ADD 2 2", "END" },
+                macros: "M=3", issue: 1);
 
             yield return Case("C103_AifSumGreater",
                 new[] { "P START 100", "M MACRO", "AIF 1+1>2 %T", "ADD 1 1", "%T ADD 2 2", "MEND", "M", "END" },
                 new[] { "P START 100" },
-                error: "Строка 3. Недопустимый операнд AIF: 1+1", steps: 3, macros: "M=0", issue: 1);
+                error: "Строка 3. Для сравнения > нужны целые числа", steps: 7, macros: "M=3", issue: 1);
 
             yield return Case("C104_DefinitionBeforeCall",
                 new[] { "P START 100", "M1 MACRO", "ADD R1 R2", "MEND", "M1", "END" },
@@ -585,13 +585,13 @@ namespace SystemSoftware.Tests
 
             yield return Case("C117_IfBareNamesEqual",
                 new[] { "P START 100", "M MACRO", "IF ABC==ABC", "ADD 1 1", "ELSE", "ADD 2 2", "ENDIF", "MEND", "M", "END" },
-                new[] { "P START 100" },
-                error: "Строка 3. Недопустимый операнд IF: ABC", steps: 3, macros: "M=0", issue: 1);
+                new[] { "P START 100", "ADD 1 1", "END" },
+                macros: "M=5", issue: 1);
 
             yield return Case("C118_AifTextGreater",
                 new[] { "P START 100", "M MACRO", "AIF ABC>ABC %T", "ADD 1 1", "%T ADD 2 2", "MEND", "M", "END" },
                 new[] { "P START 100" },
-                error: "Строка 3. Недопустимый операнд AIF: ABC", steps: 3, macros: "M=0", issue: 1);
+                error: "Строка 3. Для сравнения > нужны целые числа", steps: 7, macros: "M=3", issue: 1);
 
             yield return Case("C119_AgoLabelColon",
                 new[] { "P START 100", "M MACRO", "AGO %T", "%T: BYTE C'AB CD'", "MEND", "M", "END" },
