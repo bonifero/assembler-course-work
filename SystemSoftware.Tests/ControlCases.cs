@@ -421,8 +421,8 @@ namespace SystemSoftware.Tests
 
             yield return Case("C084_EmbeddedDollar",
                 new[] { "P START 100", "M MACRO A=1", "ADD $A 1", "MEND", "M A=R1$UNDEF", "END" },
-                new[] { "P START 100", "ADD R1$UNDEF 1", "END" },
-                macros: "M=1");
+                new[] { "P START 100" },
+                error: "Строка 3. Ссылка $UNDEF должна быть отдельным операндом", steps: 5, macros: "M=1", issue: 2);
 
             yield return Case("C085_MacroLabelAsValue",
                 new[] { "P START 100", "M MACRO A=1", "ADD $A 1", "MEND", "M A=%T", "END" },

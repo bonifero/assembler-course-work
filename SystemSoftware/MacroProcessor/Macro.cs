@@ -107,6 +107,15 @@ namespace SystemSoftware.MacroProcessor
             throw Processor.Error(line, "Недопустимый операнд " + line.Operation + ": " + value);
         }
 
+        // Только для сравнения. В выходном коде сохраняется исходная запись константы.
+        private static string CharacterValue(string literal)
+        {
+            int quoteIndex = literal[0] == 'C' ? 1 : 0;
+            string quote = literal[quoteIndex].ToString();
+            string text = literal.Substring(quoteIndex + 1, literal.Length - quoteIndex - 2);
+            return text.Replace(quote + quote, quote);
+        }
+
         private bool Test(int index, Dictionary<string, string> values)
         {
             var parts = conditions[index].Groups;
@@ -116,9 +125,14 @@ namespace SystemSoftware.MacroProcessor
             // Сравнивать как текст можно только две явные строковые константы.
             if (StringLiteral.IsMatch(left) && StringLiteral.IsMatch(right))
             {
-                if (op == "==") return left == right;
-                if (op == "!=") return left != right;
-                throw Processor.Error(Body[index], "Для сравнения " + op + " нужны целые числа");
+                if (op != "==" && op != "!=")
+                    throw Processor.Error(Body[index], "Для сравнения " + op + " нужны целые числа");
+
+                // Для шестнадцатеричных констант сохраняем сравнение полной записи.
+                bool equal = left[0] == 'X' || right[0] == 'X'
+                    ? left == right
+                    : CharacterValue(left) == CharacterValue(right);
+                return op == "==" ? equal : !equal;
             }
             int a = ReadInteger(Body[index], left);
             int b = ReadInteger(Body[index], right);

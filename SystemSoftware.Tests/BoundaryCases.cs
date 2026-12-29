@@ -203,6 +203,111 @@ namespace SystemSoftware.Tests
                 new[] { "P START 100", "M MACRO S=", "BYTE $S", "MEND", "M S=C'Hello world 1'", "M S=\"IF == AIF\"", "END" },
                 new[] { "P START 100", "BYTE C'Hello world 1'", "BYTE \"IF == AIF\"", "END" },
                 macros: "M=1");
+
+            yield return Case("B041_EmbeddedParameterInWord",
+                new[] { "P START 100", "M MACRO A=2", "WORD 1+$A", "MEND", "M", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Ссылка $A должна быть отдельным операндом", steps: 3, macros: "M=0", issue: 2);
+
+            yield return Case("B042_ParameterWithSuffix",
+                new[] { "P START 100", "M MACRO A=2", "WORD $A+1", "MEND", "M", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Неверное имя после $", steps: 3, macros: "M=0", issue: 2);
+
+            yield return Case("B043_BracketedVariable",
+                new[] { "P START 100", "VAR DEST DONE", "JMP [$DEST]", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Ссылка $DEST должна быть отдельным операндом", steps: 3, variables: "DEST=DONE", issue: 2);
+
+            yield return Case("B044_EmbeddedReferenceFromVariable",
+                new[] { "P START 100", "VAR V 1+$N", "WORD $V", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Ссылка $N должна быть отдельным операндом", steps: 3, variables: "V=1+$N", issue: 2);
+
+            yield return Case("B045_ParenthesizedMacroLabel",
+                new[] { "P START 100", "M MACRO", "%L ADD 1 1", "JMP (%L)", "MEND", "M", "END" },
+                new[] { "P START 100" },
+                error: "Строка 4. Макрометка %L недопустима в JMP", steps: 4, macros: "M=1", issue: 3);
+
+            yield return Case("B046_BracketedMacroLabelFromArgument",
+                new[] { "P START 100", "M MACRO D=", "JMP $D", "MEND", "M D=[%go_2]", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Макрометка %GO_2 недопустима в JMP", steps: 5, macros: "M=1", issue: 3);
+
+            yield return Case("B047_MacroLabelInExpression",
+                new[] { "P START 100", "JMP 1+%L", "END" },
+                new[] { "P START 100" },
+                error: "Строка 2. Макрометка %L недопустима в JMP", steps: 2, issue: 3);
+
+            yield return Case("B048_QuotedMacroSymbols",
+                new[] { "P START 100", "M MACRO S=", "BYTE $S", "MEND", "M S=C'it''s 1+$A (%L)'", "M S=\"50% \"\"$X\"\" [%L]\"", "END" },
+                new[] { "P START 100", "BYTE C'it''s 1+$A (%L)'", "BYTE \"50% \"\"$X\"\" [%L]\"", "END" },
+                macros: "M=1", issue: 2);
+
+            yield return Case("B049_WholeOperandsAndMacroJump",
+                new[] { "P START 100", "M MACRO A=2 D=", "AGO %L", "WORD 0", "%L WORD $A", "JMP $D", "MEND", "M D=[DONE]", "DONE: ADD 1 1", "END" },
+                new[] { "P START 100", "WORD 2", "JMP [DONE]", "DONE: ADD 1 1", "END" },
+                macros: "M=4", issue: 3);
+
+            yield return Case("B050_IfMixedQuotes",
+                new[] { "P START 100", "M MACRO", "IF 'ABC'==\"ABC\"", "WORD 1", "ENDIF", "MEND", "M", "END" },
+                new[] { "P START 100", "WORD 1", "END" },
+                macros: "M=3", issue: 1);
+
+            yield return Case("B051_IfCharacterPrefix",
+                new[] { "P START 100", "M MACRO", "IF C'ABC' == 'ABC'", "WORD 1", "ENDIF", "MEND", "M", "END" },
+                new[] { "P START 100", "WORD 1", "END" },
+                macros: "M=3", issue: 1);
+
+            yield return Case("B052_AifCharacterPrefix",
+                new[] { "P START 100", "M MACRO", "AIF \"ABC\"==C'ABC' %OK", "WORD 0", "%OK WORD 1", "MEND", "M", "END" },
+                new[] { "P START 100", "WORD 1", "END" },
+                macros: "M=3", issue: 1);
+
+            yield return Case("B053_AifMixedQuotesInequality",
+                new[] { "P START 100", "M MACRO", "AIF 'ABC'!=\"ABC\" %T", "WORD 1", "%T WORD 2", "MEND", "M", "END" },
+                new[] { "P START 100", "WORD 1", "WORD 2", "END" },
+                macros: "M=3", issue: 1);
+
+            yield return Case("B054_IfEmptyStrings",
+                new[] { "P START 100", "M MACRO", "IF C''!=\"\"", "WORD 0", "ELSE", "WORD 1", "ENDIF", "MEND", "M", "END" },
+                new[] { "P START 100", "WORD 1", "END" },
+                macros: "M=5", issue: 1);
+
+            yield return Case("B055_IfEscapedApostrophe",
+                new[] { "P START 100", "M MACRO S=", "IF $S==\"it's $X %T\"", "BYTE $S", "ENDIF", "MEND", "M S=C'it''s $X %T'", "END" },
+                new[] { "P START 100", "BYTE C'it''s $X %T'", "END" },
+                macros: "M=3", issue: 1);
+
+            yield return Case("B056_AifEscapedDoubleQuotes",
+                new[] { "P START 100", "M MACRO S=", "AIF $S=='a \"b\"' %OK", "WORD 0", "%OK BYTE $S", "MEND", "M S=\"a \"\"b\"\"\"", "END" },
+                new[] { "P START 100", "BYTE \"a \"\"b\"\"\"", "END" },
+                macros: "M=3", issue: 1);
+
+            yield return Case("B057_IfVariableAndParameterKeepSpelling",
+                new[] { "P START 100", "VAR V 'Привет  мир'", "M MACRO S=C'Привет  мир'", "IF $S==$V", "BYTE $S", "ENDIF", "MEND", "M", "M S=\"Привет  мир\"", "M S='Привет мир'", "M S='привет  мир'", "END" },
+                new[] { "P START 100", "BYTE C'Привет  мир'", "BYTE \"Привет  мир\"", "END" },
+                variables: "V='Привет  мир'", macros: "M=3", issue: 1);
+
+            yield return Case("B058_AifHexDistinctFromText",
+                new[] { "P START 100", "M MACRO", "AIF X'AB'==C'AB' %T", "WORD 1", "%T WORD 2", "MEND", "M", "END" },
+                new[] { "P START 100", "WORD 1", "WORD 2", "END" },
+                macros: "M=3", issue: 1);
+
+            yield return Case("B059_IfTextKeepsLeadingZeros",
+                new[] { "P START 100", "M MACRO", "IF '01'!=C'1'", "WORD 1", "ENDIF", "MEND", "M", "END" },
+                new[] { "P START 100", "WORD 1", "END" },
+                macros: "M=3", issue: 1);
+
+            yield return Case("B060_IfTextAndNumber",
+                new[] { "P START 100", "M MACRO", "IF '123'==123", "WORD 1", "ENDIF", "MEND", "M", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Недопустимый операнд IF: '123'", steps: 7, macros: "M=3", issue: 1);
+
+            yield return Case("B061_AifTextOrdering",
+                new[] { "P START 100", "M MACRO", "AIF C'ABC'<\"DEF\" %T", "%T WORD 1", "MEND", "M", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Для сравнения < нужны целые числа", steps: 6, macros: "M=2", issue: 1);
         }
     }
 }

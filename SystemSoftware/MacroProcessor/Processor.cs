@@ -216,6 +216,10 @@ namespace SystemSoftware.MacroProcessor
             else Execute(line, null);
         }
 
+        // В операнде ассемблера кавычки открывают константу до конца токена.
+        // Ищем первый служебный символ только перед открывающей кавычкой.
+        private static readonly Regex MacroSymbolInOperand = new Regex(@"^[^'""$%]*([$%][A-Z0-9_]*)");
+
         private static void CheckAssemblerOperands(CodeEntity line)
         {
             if (line.Operation == "BYTE" && line.Operands.Count > 1 &&
@@ -223,8 +227,17 @@ namespace SystemSoftware.MacroProcessor
                 throw Error(line, "Лишние символы после закрывающей кавычки");
 
             foreach (string operand in line.Operands)
-                if (operand.StartsWith("%"))
-                    throw Error(line, "Макрометка " + operand + " недопустима в " + line.Operation);
+            {
+                var match = MacroSymbolInOperand.Match(operand);
+                if (!match.Success) continue;
+
+                var symbol = match.Groups[1];
+                if (symbol.Value[0] == '%')
+                    throw Error(line, "Макрометка " + symbol.Value + " недопустима в " + line.Operation);
+                // Ссылку в начале операнда уже проверяет CheckReference целиком.
+                if (symbol.Index != 0)
+                    throw Error(line, "Ссылка " + symbol.Value + " должна быть отдельным операндом");
+            }
         }
 
         internal void Execute(CodeEntity line, Dictionary<string, string> local)
