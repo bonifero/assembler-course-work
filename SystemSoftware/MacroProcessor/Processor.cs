@@ -1,0 +1,186 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using SystemSoftware.Common;
+
+namespace SystemSoftware.MacroProcessor
+{
+    public class Processor
+    {
+        public List<CodeEntity> SourceCodeLines { get; } = new List<CodeEntity>();
+        public List<CodeEntity> AssemblerCode { get; } = new List<CodeEntity>();
+        private Macro definition;
+        private bool started, ended;
+
+        public Processor(IEnumerable<string> source)
+        {
+            int number = 0;
+            foreach (string raw in source)
+            {
+                number++;
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                string text = raw.Trim();
+                var line = new CodeEntity { LineNumber = number, SourceString = text, Sources = this };
+                var tokens = Regex.Split(text.ToUpperInvariant(), @"\s+").ToList();
+                if (tokens[0].EndsWith(":") || tokens[0].StartsWith("%"))
+                {
+                    line.Label = tokens[0].EndsWith(":") ? tokens[0].Substring(0, tokens[0].Length - 1) : tokens[0];
+                    tokens.RemoveAt(0);
+                }
+                else if (tokens.Count > 1 && (tokens[1] == "MACRO" || tokens[1] == "START") && ValidName(tokens[0]))
+                {
+                    line.Label = tokens[0];
+                    tokens.RemoveAt(0);
+                }
+                line.Operation = tokens.FirstOrDefault() ?? "";
+                line.Operands = tokens.Skip(1).ToList();
+                if (line.Operation == "BYTE" && line.Operands.Count > 1)
+                    line.Operands = new List<string> { Regex.Replace(text.ToUpperInvariant(), @"^(?:\S+:\s+)?BYTE\s+", "") };
+                SourceCodeLines.Add(line);
+            }
+        }
+
+        internal static CustomException Error(CodeEntity line, string message) =>
+            new CustomException($"Строка {line?.LineNumber ?? 1}. {message}");
+
+        private static bool Forbidden(string name) => name.In("WHILE", "ENDW");
+
+        internal static bool ValidName(string name) =>
+            name != null && Regex.IsMatch(name, @"^[A-Z][A-Z0-9_]*$") &&
+            !Helpers.IsRegister(name) && !Helpers.AllKeywords.Contains(name) &&
+            !Helpers.IsAssemblerDirective(name) && !Forbidden(name);
+
+        internal static void CheckReference(CodeEntity line, string token)
+        {
+            if (token.StartsWith("$") && !ValidName(token.Substring(1)))
+                throw Error(line, "Неверное имя после $");
+        }
+
+        internal static string Resolve(CodeEntity line, string token, Dictionary<string, string> local)
+        {
+            if (!token.StartsWith("$")) return token;
+            CheckReference(line, token);
+            string name = token.Substring(1);
+            if (local != null && local.TryGetValue(name, out string value)) return value;
+            return VariablesStorage.Find(name)?.Value ?? throw Error(line, "Не задано значение " + token);
+        }
+
+        public void ValidateComplete()
+        {
+            if (definition != null)
+            {
+                definition.CheckComplete();
+                throw new CustomException($"Строка {definition.LineNumber}. Отсутствует MEND");
+            }
+            if (!ended) throw Error(SourceCodeLines.LastOrDefault(), "Отсутствует END");
+        }
+
+        public void FirstRunStep(CodeEntity line)
+        {
+            string op = line.Operation;
+            int count = line.Operands.Count;
+            if (ended) throw Error(line, "После END обнаружена команда");
+            if (op.Length == 0) throw Error(line, "Отсутствует операция");
+            if (!started && op != "START") throw Error(line, "Ожидается START");
+            if (Forbidden(op)) throw Error(line, "В варианте 10 запрещена директива " + op);
+            if (op == "START")
+            {
+                if (started) throw Error(line, "Повторный START");
+                if (line.Label != null && !ValidName(line.Label)) throw Error(line, "Неверное имя программы");
+                if (count > 1 || count == 1 && (!int.TryParse(line.Operands[0], out int address) || address < 0))
+                    throw Error(line, "Неверный адрес или число операндов START");
+                started = true;
+                AssemblerCode.Add(line);
+                return;
+            }
+            if (op == "MACRO")
+            {
+                if (definition != null) throw Error(line, "Вложенные макроопределения запрещены");
+                if (!ValidName(line.Label) || line.SourceString.Contains(":") ||
+                    MacrosStorage.IsInTMO(line.Label) || VariablesStorage.Find(line.Label) != null)
+                    throw Error(line, "Недопустимое или повторное имя макроса");
+                definition = new Macro { Name = line.Label, LineNumber = line.LineNumber,
+                    Parameters = KeyMacroParametersParser.Parse(line) };
+                MacrosStorage.Entities.Add(definition);
+                return;
+            }
+            bool assembler = Helpers.IsKeyWord(op) || Helpers.IsAssemblerDirective(op);
+            if (line.Label != null && (definition == null
+                ? !assembler || !ValidName(line.Label)
+                : !line.Label.StartsWith("%") || op.In("MEND", "END")))
+                throw Error(line, "Метка недопустима");
+            if (op.In("MEND", "END") && count != 0 ||
+                op.In("ADD", "SET") && count != 2 || op.In("INC", "JMP") && count != 1 ||
+                op == "VAR" && (count < 1 || count > 2))
+                throw Error(line, "Неверное число операндов " + op);
+            if (op == "MEND")
+            {
+                if (definition == null) throw Error(line, "MEND без MACRO");
+                definition.CheckComplete();
+                definition = null;
+                return;
+            }
+            if (op == "END")
+            {
+                if (definition != null) ValidateComplete();
+                ended = true;
+                AssemblerCode.Add(line);
+                return;
+            }
+            if (Helpers.IsVariableDirective(op) && !ValidName(line.Operands[0]))
+                throw Error(line, "Недопустимое имя переменной");
+            if (Helpers.IsConditionDirective(op))
+            {
+                if (definition == null) throw Error(line, op + " разрешена только внутри макроса");
+                definition.Append(line);
+                return;
+            }
+            if (!assembler && !Helpers.IsVariableDirective(op))
+            {
+                if (definition != null) throw Error(line, "Макровызовы внутри макроса запрещены");
+                var macro = MacrosStorage.SearchInTMO(op);
+                if (macro == null) throw Error(line, "Макрос должен быть описан до вызова " + op);
+                macro.Expand(this, line);
+                return;
+            }
+            foreach (string operand in line.Operands) CheckReference(line, operand);
+            if (definition != null) definition.Append(line);
+            else Execute(line, null);
+        }
+
+        internal void Execute(CodeEntity line, Dictionary<string, string> local)
+        {
+            if (!Helpers.IsVariableDirective(line.Operation))
+            {
+                var result = (CodeEntity)line.Clone();
+                if (result.Label?.StartsWith("%") == true) result.Label = null;
+                result.Operands = line.Operands.Select(token => Resolve(line, token, local)).ToList();
+                AssemblerCode.Add(result);
+                return;
+            }
+            string name = line.Operands[0];
+            var global = VariablesStorage.Find(name);
+            if (line.Operation == "VAR")
+            {
+                if (global != null || MacrosStorage.IsInTMO(name)) throw Error(line, "Имя уже занято " + name);
+                string initial = line.Operands.Count == 1 ? null : Resolve(line, line.Operands[1], local);
+                VariablesStorage.Entities.Add(new Variable(name, initial));
+                return;
+            }
+            bool parameter = local != null && local.ContainsKey(name);
+            if (!parameter && global == null) throw Error(line, "Не объявлена переменная " + name);
+            string value;
+            if (line.Operation == "INC")
+            {
+                if (!int.TryParse(parameter ? local[name] : global.Value, out int number))
+                    throw Error(line, "Для INC требуется целое число");
+                if (number == int.MaxValue) throw Error(line, "Переполнение INC");
+                value = (number + 1).ToString();
+            }
+            else value = Resolve(line, line.Operands[1], local);
+            if (parameter) local[name] = value;
+            else global.Value = value;
+        }
+    }
+}
