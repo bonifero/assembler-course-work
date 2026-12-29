@@ -14,6 +14,8 @@ namespace SystemSoftware.MacroProcessor
         /// </summary>
         public int LineNumber { get; set; }
         public string SourceString { get; set; }
+        // Диагностику разбора показываем при выполнении этой строки, а не при загрузке.
+        internal string ParseError { get; set; }
 
         /// <summary>
         /// Родитель для исходных строк.

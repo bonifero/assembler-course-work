@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using SystemSoftware.Common;
 using SystemSoftware.MacroProcessor;
@@ -15,10 +16,28 @@ namespace SystemSoftware.Interface
         /// </summary>
         private VisualApp _program;
         private bool prepareFlag = false;
+        private static readonly Regex SingleLineBreak = new Regex(@"(?<!\r)\n|\r(?!\n)");
+
         public MainForm()
         {
             InitializeComponent();
+            tbSourceCode.TextChanged += NormalizeSourceLineBreaks;
             btn_save.Enabled = false;
+        }
+
+        // TextBox отображает переносы CRLF. При вставке из редактора возможны LF или CR.
+        private void NormalizeSourceLineBreaks(object sender, EventArgs e)
+        {
+            string text = tbSourceCode.Text;
+            if (!SingleLineBreak.IsMatch(text)) return;
+
+            int start = tbSourceCode.SelectionStart;
+            int end = start + tbSourceCode.SelectionLength;
+            int newStart = start + SingleLineBreak.Matches(text.Substring(0, start)).Count;
+            int newEnd = end + SingleLineBreak.Matches(text.Substring(0, end)).Count;
+            tbSourceCode.Text = SingleLineBreak.Replace(text, Environment.NewLine);
+            tbSourceCode.Select(newStart, newEnd - newStart);
+            tbSourceCode.ScrollToCaret();
         }
 
         private void OnNextStep(object sender, EventArgs e)
@@ -26,7 +45,7 @@ namespace SystemSoftware.Interface
             if (!prepareFlag)
             {
                 tbError.Clear();
-                _program = new VisualApp(tbSourceCode.Text.Split('\n')) { InputFile = tbInputFile.Text };
+                _program = new VisualApp(tbSourceCode.Lines) { InputFile = tbInputFile.Text };
                 prepareFlag = true;
                 tbSourceCode.ReadOnly = true;
             }
@@ -107,9 +126,9 @@ namespace SystemSoftware.Interface
         /// </summary>
         private void LoadSource(string path)
         {
-            string text = File.ReadAllText(path);
+            string[] lines = File.ReadAllLines(path);
             OnRefreshAll(this, EventArgs.Empty);
-            tbSourceCode.Text = text;
+            tbSourceCode.Lines = lines;
             tbInputFile.Text = path;
         }
 
@@ -164,13 +183,7 @@ namespace SystemSoftware.Interface
         {
             try
             {
-                var temp = string.Empty;
-                StreamReader sr = new StreamReader(file);
-                while ((temp = sr.ReadLine()) != null)
-                {
-                    tb.AppendText(temp + Environment.NewLine);
-                }
-                sr.Close();
+                tb.Lines = File.ReadAllLines(file);
             }
             catch
             {

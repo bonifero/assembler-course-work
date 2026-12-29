@@ -57,7 +57,7 @@ namespace SystemSoftware.Interface
 			tb.Clear();
 			foreach (var se in SourceCode.AssemblerCode)
 			{
-				tb.AppendText(se.ToString().ToUpper() + Environment.NewLine);
+				tb.AppendText(se.ToString() + Environment.NewLine);
 			}
 		}
 

@@ -12,8 +12,8 @@ namespace SystemSoftware.MacroProcessor
             var parameters = new List<MacroParameter>();
             foreach (string token in line.Operands)
             {
-                var pair = token.Split('=');
-                if (pair.Length != 2 || !Processor.ValidName(pair[0]))
+                var pair = Processor.SplitOutsideQuotes(line, token, '=');
+                if (pair.Count != 2 || !Processor.ValidName(pair[0]))
                     throw Processor.Error(line, "Ожидается ключевой параметр ИМЯ=значение или ИМЯ=");
                 if (parameters.Any(p => p.Name == pair[0]))
                     throw Processor.Error(line, "Повтор параметра " + pair[0]);
@@ -28,8 +28,8 @@ namespace SystemSoftware.MacroProcessor
             var values = new Dictionary<string, string>();
             foreach (string token in call.Operands)
             {
-                var pair = token.Split('=');
-                if (pair.Length != 2 || pair[1].Length == 0)
+                var pair = Processor.SplitOutsideQuotes(call, token, '=');
+                if (pair.Count != 2 || pair[1].Length == 0)
                     throw Processor.Error(call, "Ожидается ИМЯ=значение, получено " + token);
                 if (!macro.Parameters.Any(p => p.Name == pair[0]))
                     throw Processor.Error(call, "Неизвестный параметр " + pair[0]);

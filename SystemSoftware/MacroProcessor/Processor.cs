@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using SystemSoftware.Common;
 
@@ -20,25 +21,81 @@ namespace SystemSoftware.MacroProcessor
             {
                 number++;
                 if (string.IsNullOrWhiteSpace(raw)) continue;
-                string text = raw.Trim();
-                var line = new CodeEntity { LineNumber = number, SourceString = text, Sources = this };
-                var tokens = Regex.Split(text.ToUpperInvariant(), @"\s+").ToList();
-                if (tokens[0].EndsWith(":") || tokens[0].StartsWith("%"))
+                var line = new CodeEntity { LineNumber = number, SourceString = raw.Trim(), Sources = this };
+                try
                 {
-                    line.Label = tokens[0].EndsWith(":") ? tokens[0].Substring(0, tokens[0].Length - 1) : tokens[0];
-                    tokens.RemoveAt(0);
+                    ParseLine(line);
                 }
-                else if (tokens.Count > 1 && (tokens[1] == "MACRO" || tokens[1] == "START") && ValidName(tokens[0]))
+                catch (CustomException ex)
                 {
-                    line.Label = tokens[0];
-                    tokens.RemoveAt(0);
+                    line.ParseError = ex.Message;
                 }
-                line.Operation = tokens.FirstOrDefault() ?? "";
-                line.Operands = tokens.Skip(1).ToList();
-                if (line.Operation == "BYTE" && line.Operands.Count > 1)
-                    line.Operands = new List<string> { Regex.Replace(text.ToUpperInvariant(), @"^(?:\S+:\s+)?BYTE\s+", "") };
                 SourceCodeLines.Add(line);
             }
+        }
+
+        // Пробелы разделяют операнды, а '=' разделяет имя и значение параметра.
+        // Внутри кавычек оба разделителя и регистр символов сохраняются.
+        internal static List<string> SplitOutsideQuotes(CodeEntity line, string text, char? separator = null)
+        {
+            var parts = new List<string>();
+            var token = new StringBuilder();
+            char quote = '\0';
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (quote != '\0')
+                {
+                    token.Append(ch);
+                    if (ch != quote) continue;
+                    // Удвоенная кавычка остаётся в константе для ассемблера.
+                    if (i + 1 < text.Length && text[i + 1] == quote)
+                    {
+                        token.Append(text[++i]);
+                        continue;
+                    }
+                    quote = '\0';
+                    if (i + 1 == text.Length || char.IsWhiteSpace(text[i + 1])) continue;
+
+                    // В условии оператор сравнения может идти сразу за константой.
+                    if (parts.LastOrDefault().In("IF", "AIF") && "<>=!".IndexOf(text[i + 1]) >= 0)
+                        continue;
+                    throw Error(line, "Лишние символы после закрывающей кавычки");
+                }
+                else if (ch == '\'' || ch == '"')
+                {
+                    quote = ch;
+                    token.Append(ch);
+                }
+                else if (separator.HasValue ? ch == separator.Value : char.IsWhiteSpace(ch))
+                {
+                    if (token.Length > 0 || separator.HasValue) parts.Add(token.ToString());
+                    token.Clear();
+                }
+                else
+                    token.Append(char.ToUpperInvariant(ch));
+            }
+            if (quote != '\0') throw Error(line, "Незакрытая кавычка " + quote);
+            // Сохраняем пустое значение в объявлении обязательного параметра ИМЯ=.
+            if (token.Length > 0 || separator.HasValue) parts.Add(token.ToString());
+            return parts;
+        }
+
+        private static void ParseLine(CodeEntity line)
+        {
+            var tokens = SplitOutsideQuotes(line, line.SourceString);
+            if (tokens[0].EndsWith(":") || tokens[0].StartsWith("%"))
+            {
+                line.Label = tokens[0].EndsWith(":") ? tokens[0].Substring(0, tokens[0].Length - 1) : tokens[0];
+                tokens.RemoveAt(0);
+            }
+            else if (tokens.Count > 1 && tokens[1].In("MACRO", "START") && ValidName(tokens[0]))
+            {
+                line.Label = tokens[0];
+                tokens.RemoveAt(0);
+            }
+            line.Operation = tokens.FirstOrDefault() ?? "";
+            line.Operands = tokens.Skip(1).ToList();
         }
 
         internal static CustomException Error(CodeEntity line, string message) =>
@@ -78,9 +135,10 @@ namespace SystemSoftware.MacroProcessor
 
         public void FirstRunStep(CodeEntity line)
         {
+            if (ended) throw Error(line, "После END обнаружена команда");
+            if (line.ParseError != null) throw new CustomException(line.ParseError);
             string op = line.Operation;
             int count = line.Operands.Count;
-            if (ended) throw Error(line, "После END обнаружена команда");
             if (op.Length == 0) throw Error(line, "Отсутствует операция");
             if (!started && op != "START") throw Error(line, "Ожидается START");
             if (Forbidden(op)) throw Error(line, "В варианте 10 запрещена директива " + op);
@@ -97,7 +155,7 @@ namespace SystemSoftware.MacroProcessor
             if (op == "MACRO")
             {
                 if (definition != null) throw Error(line, "Вложенные макроопределения запрещены");
-                if (!ValidName(line.Label) || line.SourceString.Contains(":") ||
+                if (!ValidName(line.Label) || line.SourceString.StartsWith(line.Label + ":", StringComparison.OrdinalIgnoreCase) ||
                     MacrosStorage.IsInTMO(line.Label) || VariablesStorage.Find(line.Label) != null)
                     throw Error(line, "Недопустимое или повторное имя макроса");
                 definition = new Macro { Name = line.Label, LineNumber = line.LineNumber,
@@ -110,6 +168,8 @@ namespace SystemSoftware.MacroProcessor
                 ? !assembler || !ValidName(line.Label)
                 : !line.Label.StartsWith("%") || op.In("MEND", "END")))
                 throw Error(line, "Метка недопустима");
+            if (op == "BYTE" && count > 1 && (line.Operands[0].EndsWith("'") || line.Operands[0].EndsWith("\"")))
+                throw Error(line, "Лишние символы после закрывающей кавычки");
             if (op.In("MEND", "END") && count != 0 ||
                 op.In("ADD", "SET") && count != 2 || op.In("INC", "JMP") && count != 1 ||
                 op == "VAR" && (count < 1 || count > 2))
