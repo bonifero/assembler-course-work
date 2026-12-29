@@ -26,7 +26,7 @@ namespace SystemSoftware.Tests
                 steps ?? source.Count(s => !string.IsNullOrWhiteSpace(s)), variables, macros);
             data.SetName(name).SetCategory(name.StartsWith("C") ? "Control" : "Boundary");
             if (issue.HasValue)
-                data.SetCategory("KnownIssue").SetCategory("Issue" + issue.Value);
+                data.SetCategory("Regression").SetCategory("Issue" + issue.Value);
             return data;
         }
 

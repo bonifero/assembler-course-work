@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using SystemSoftware.Common;
@@ -13,8 +14,12 @@ namespace SystemSoftware.MacroProcessor
         public List<MacroParameter> Parameters { get; set; }
 
         private const int MaxJumps = 10000;
+        private const string Literal = @"[CX]?(?:'(?:''|[^'])*'|""(?:""""|[^""])*"")";
+        private const string Operand = "(" + Literal + @"|[^\s<>=!'""]+)";
         private static readonly Regex Condition = new Regex(
-            @"^([^\s<>=!]+)\s*(==|!=|<=|>=|<|>)\s*([^\s<>=!]+)$");
+            "^" + Operand + @"\s*(==|!=|<=|>=|<|>)\s*" + Operand + "$");
+        private static readonly Regex StringLiteral = new Regex("^" + Literal + "$");
+        private static readonly Regex DecimalInteger = new Regex(@"^[+-]?[0-9]+$");
         private static readonly Regex Target = new Regex(@"^%[A-Z][A-Z0-9_]*$");
         private readonly Dictionary<int, Match> conditions = new Dictionary<int, Match>();
         private readonly Dictionary<string, int> labels = new Dictionary<string, int>();
@@ -53,8 +58,8 @@ namespace SystemSoftware.MacroProcessor
                 int length = op == "IF" ? count : count - 1;
                 var match = Condition.Match(string.Join(" ", line.Operands.Take(length)));
                 if (!match.Success) throw Processor.Error(line, "Неверное условие " + op);
-                Processor.CheckReference(line, match.Groups[1].Value);
-                Processor.CheckReference(line, match.Groups[3].Value);
+                CheckOperand(line, match.Groups[1].Value);
+                CheckOperand(line, match.Groups[3].Value);
                 conditions.Add(index, match);
                 if (op == "IF") scope = index;
             }
@@ -85,18 +90,38 @@ namespace SystemSoftware.MacroProcessor
             }
         }
 
+        private static void CheckOperand(CodeEntity line, string token)
+        {
+            if (token.StartsWith("$"))
+                Processor.CheckReference(line, token);
+            else if (!StringLiteral.IsMatch(token))
+                ReadInteger(line, token);
+        }
+
+        private static int ReadInteger(CodeEntity line, string value)
+        {
+            if (int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int number))
+                return number;
+            if (DecimalInteger.IsMatch(value))
+                throw Processor.Error(line, "Число вне диапазона Int32: " + value);
+            throw Processor.Error(line, "Недопустимый операнд " + line.Operation + ": " + value);
+        }
+
         private bool Test(int index, Dictionary<string, string> values)
         {
             var parts = conditions[index].Groups;
             string left = Processor.Resolve(Body[index], parts[1].Value, values);
             string right = Processor.Resolve(Body[index], parts[3].Value, values);
             string op = parts[2].Value;
-            if (!int.TryParse(left, out int a) || !int.TryParse(right, out int b))
+            // Сравнивать как текст можно только две явные строковые константы.
+            if (StringLiteral.IsMatch(left) && StringLiteral.IsMatch(right))
             {
                 if (op == "==") return left == right;
                 if (op == "!=") return left != right;
                 throw Processor.Error(Body[index], "Для сравнения " + op + " нужны целые числа");
             }
+            int a = ReadInteger(Body[index], left);
+            int b = ReadInteger(Body[index], right);
             switch (op)
             {
                 case "==": return a == b;

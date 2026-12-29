@@ -113,6 +113,56 @@ namespace SystemSoftware.Tests
                 new[] { "P START 100", "M MACRO", "%T BYTE C'a b'", "MEND", "M", "END" },
                 new[] { "P START 100", "BYTE C'a b'", "END" },
                 macros: "M=1");
+
+            yield return Case("B023_JumpToAssemblerLabel",
+                new[] { "P START 100", "M MACRO DEST=DONE", "JMP $DEST", "MEND", "M", "DONE: ADD 1 2", "END" },
+                new[] { "P START 100", "JMP DONE", "DONE: ADD 1 2", "END" },
+                macros: "M=1", issue: 3);
+
+            yield return Case("B024_JumpToMacroLabelFromParameter",
+                new[] { "P START 100", "M MACRO DEST=", "JMP $DEST", "MEND", "M DEST=%NO", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Макрометка %NO недопустима в JMP", steps: 5, macros: "M=1", issue: 3);
+
+            yield return Case("B025_JumpToMacroLabelFromVariable",
+                new[] { "P START 100", "VAR TARGET %GO", "JMP $TARGET", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Макрометка %GO недопустима в JMP", steps: 3, variables: "TARGET=%GO", issue: 3);
+
+            yield return Case("B026_QuotedMacroLabelAndOperator",
+                new[] { "P START 100", "M MACRO TEXT=C'%GO == $X'", "IF $TEXT==C'%GO == $X'", "BYTE $TEXT", "ENDIF", "MEND", "M", "END" },
+                new[] { "P START 100", "BYTE C'%GO == $X'", "END" },
+                macros: "M=3", issue: 1);
+
+            yield return Case("B027_BareRightOperandWithoutCall",
+                new[] { "P START 100", "M MACRO", "IF 1!=ABC", "ENDIF", "MEND", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Недопустимый операнд IF: ABC", steps: 3, macros: "M=0", issue: 1);
+
+            yield return Case("B028_InvalidAifOperandFromVariable",
+                new[] { "P START 100", "VAR VALUE ABC", "M MACRO", "AIF $VALUE!=1 %T", "%T ADD 1 1", "MEND", "M", "END" },
+                new[] { "P START 100" },
+                error: "Строка 4. Недопустимый операнд AIF: ABC", steps: 7, variables: "VALUE=ABC", macros: "M=2", issue: 1);
+
+            yield return Case("B029_Int32Endpoints",
+                new[] { "P START 100", "M MACRO V=-2147483648", "IF $V<+2147483647", "WORD $V", "ENDIF", "MEND", "M", "END" },
+                new[] { "P START 100", "WORD -2147483648", "END" },
+                macros: "M=3", issue: 6);
+
+            yield return Case("B030_Int32UnderflowInParameter",
+                new[] { "P START 100", "M MACRO V=", "IF 1!=$V", "WORD $V", "ENDIF", "MEND", "M V=-2147483649", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Число вне диапазона Int32: -2147483649", steps: 7, macros: "M=3", issue: 6);
+
+            yield return Case("B031_Int32OverflowInAifVariable",
+                new[] { "P START 100", "VAR V 2147483648", "M MACRO", "AIF $V==1 %T", "%T ADD 1 1", "MEND", "M", "END" },
+                new[] { "P START 100" },
+                error: "Строка 4. Число вне диапазона Int32: 2147483648", steps: 7, variables: "V=2147483648", macros: "M=2", issue: 6);
+
+            yield return Case("B032_ValidMacroJumps",
+                new[] { "P START 100", "M MACRO", "AIF 1==1 %T", "ADD 1 1", "%T AGO %OUT", "ADD 2 2", "%OUT BYTE C'%T'", "MEND", "M", "END" },
+                new[] { "P START 100", "BYTE C'%T'", "END" },
+                macros: "M=5", issue: 3);
         }
     }
 }

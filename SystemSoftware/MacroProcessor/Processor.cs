@@ -205,8 +205,16 @@ namespace SystemSoftware.MacroProcessor
                 return;
             }
             foreach (string operand in line.Operands) CheckReference(line, operand);
+            if (definition != null && assembler) CheckAssemblerOperands(line);
             if (definition != null) definition.Append(line);
             else Execute(line, null);
+        }
+
+        private static void CheckAssemblerOperands(CodeEntity line)
+        {
+            foreach (string operand in line.Operands)
+                if (operand.StartsWith("%"))
+                    throw Error(line, "Макрометка " + operand + " недопустима в " + line.Operation);
         }
 
         internal void Execute(CodeEntity line, Dictionary<string, string> local)
@@ -216,6 +224,8 @@ namespace SystemSoftware.MacroProcessor
                 var result = (CodeEntity)line.Clone();
                 if (result.Label?.StartsWith("%") == true) result.Label = null;
                 result.Operands = line.Operands.Select(token => Resolve(line, token, local)).ToList();
+                // Макрометка может попасть в команду через параметр или переменную.
+                CheckAssemblerOperands(result);
                 AssemblerCode.Add(result);
                 return;
             }
