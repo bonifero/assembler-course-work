@@ -163,6 +163,46 @@ namespace SystemSoftware.Tests
                 new[] { "P START 100", "M MACRO", "AIF 1==1 %T", "ADD 1 1", "%T AGO %OUT", "ADD 2 2", "%OUT BYTE C'%T'", "MEND", "M", "END" },
                 new[] { "P START 100", "BYTE C'%T'", "END" },
                 macros: "M=5", issue: 3);
+
+            yield return Case("B033_ByteSuffixAfterArgument",
+                new[] { "P START 100", "M MACRO S=", "BYTE $S 1", "MEND", "M S=C'Hello world'", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Лишние символы после закрывающей кавычки", steps: 5, macros: "M=1");
+
+            yield return Case("B034_ByteSuffixAfterDefault",
+                new[] { "P START 100", "M MACRO S=\"a b\"", "%T BYTE $S XYZ", "MEND", "M", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Лишние символы после закрывающей кавычки", steps: 5, macros: "M=1");
+
+            yield return Case("B035_ByteSuffixAfterVariable",
+                new[] { "P START 100", "VAR S C''", "L: BYTE $S XYZ", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Лишние символы после закрывающей кавычки", steps: 3, variables: "S=C''");
+
+            yield return Case("B036_ByteSuffixAfterSet",
+                new[] { "P START 100", "VAR S", "SET S C'it''s ok'", "BYTE $S 1", "END" },
+                new[] { "P START 100" },
+                error: "Строка 4. Лишние символы после закрывающей кавычки", steps: 4, variables: "S=C'it''s ok'");
+
+            yield return Case("B037_IfAsAddOperand",
+                new[] { "P START 100", "ADD IF C'abc'==1", "END" },
+                new[] { "P START 100" },
+                error: "Строка 2. Лишние символы после закрывающей кавычки", steps: 2);
+
+            yield return Case("B038_AifAsLabelledAddOperand",
+                new[] { "P START 100", "M MACRO", "%T ADD AIF \"abc\"!=1", "MEND", "M", "END" },
+                new[] { "P START 100" },
+                error: "Строка 3. Лишние символы после закрывающей кавычки", steps: 3, macros: "M=0");
+
+            yield return Case("B039_LabelledStringConditions",
+                new[] { "P START 100", "M MACRO S=C'a b'", "%T: IF C'a b'==$S", "%U AIF C'x'!=$S %OUT", "WORD 0", "%OUT BYTE $S", "ENDIF", "MEND", "M", "END" },
+                new[] { "P START 100", "BYTE C'a b'", "END" },
+                macros: "M=5");
+
+            yield return Case("B040_ByteSuffixInsideQuotes",
+                new[] { "P START 100", "M MACRO S=", "BYTE $S", "MEND", "M S=C'Hello world 1'", "M S=\"IF == AIF\"", "END" },
+                new[] { "P START 100", "BYTE C'Hello world 1'", "BYTE \"IF == AIF\"", "END" },
+                macros: "M=1");
         }
     }
 }

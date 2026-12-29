@@ -57,8 +57,8 @@ namespace SystemSoftware.MacroProcessor
                     quote = '\0';
                     if (i + 1 == text.Length || char.IsWhiteSpace(text[i + 1])) continue;
 
-                    // В условии оператор сравнения может идти сразу за константой.
-                    if (parts.LastOrDefault().In("IF", "AIF") && "<>=!".IndexOf(text[i + 1]) >= 0)
+                    // Сравнение без пробела допустимо только в условии IF или AIF.
+                    if (!separator.HasValue && IsConditionStart(parts) && "<>=!".IndexOf(text[i + 1]) >= 0)
                         continue;
                     throw Error(line, "Лишние символы после закрывающей кавычки");
                 }
@@ -81,10 +81,18 @@ namespace SystemSoftware.MacroProcessor
             return parts;
         }
 
+        private static bool IsLabelToken(string token) => token.EndsWith(":") || token.StartsWith("%");
+
+        private static bool IsConditionStart(List<string> parts)
+        {
+            int operation = parts.Count > 0 && IsLabelToken(parts[0]) ? 1 : 0;
+            return parts.Count == operation + 1 && parts[operation].In("IF", "AIF");
+        }
+
         private static void ParseLine(CodeEntity line)
         {
             var tokens = SplitOutsideQuotes(line, line.SourceString);
-            if (tokens[0].EndsWith(":") || tokens[0].StartsWith("%"))
+            if (IsLabelToken(tokens[0]))
             {
                 line.Label = tokens[0].EndsWith(":") ? tokens[0].Substring(0, tokens[0].Length - 1) : tokens[0];
                 tokens.RemoveAt(0);
@@ -168,8 +176,6 @@ namespace SystemSoftware.MacroProcessor
                 ? !assembler || !ValidName(line.Label)
                 : !line.Label.StartsWith("%") || op.In("MEND", "END")))
                 throw Error(line, "Метка недопустима");
-            if (op == "BYTE" && count > 1 && (line.Operands[0].EndsWith("'") || line.Operands[0].EndsWith("\"")))
-                throw Error(line, "Лишние символы после закрывающей кавычки");
             if (op.In("MEND", "END") && count != 0 ||
                 op.In("ADD", "SET") && count != 2 || op.In("INC", "JMP") && count != 1 ||
                 op == "VAR" && (count < 1 || count > 2))
@@ -212,6 +218,10 @@ namespace SystemSoftware.MacroProcessor
 
         private static void CheckAssemblerOperands(CodeEntity line)
         {
+            if (line.Operation == "BYTE" && line.Operands.Count > 1 &&
+                (line.Operands[0].EndsWith("'") || line.Operands[0].EndsWith("\"")))
+                throw Error(line, "Лишние символы после закрывающей кавычки");
+
             foreach (string operand in line.Operands)
                 if (operand.StartsWith("%"))
                     throw Error(line, "Макрометка " + operand + " недопустима в " + line.Operation);
@@ -224,7 +234,7 @@ namespace SystemSoftware.MacroProcessor
                 var result = (CodeEntity)line.Clone();
                 if (result.Label?.StartsWith("%") == true) result.Label = null;
                 result.Operands = line.Operands.Select(token => Resolve(line, token, local)).ToList();
-                // Макрометка может попасть в команду через параметр или переменную.
+                // После подстановки операнд может стать строковой константой или макрометкой.
                 CheckAssemblerOperands(result);
                 AssemblerCode.Add(result);
                 return;
